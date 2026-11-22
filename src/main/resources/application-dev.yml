@@ -19,7 +19,7 @@ server:
 
 api:
   canchas:
-    base-url: http://localhost:8083
+    base-url: ${CANCHAS_BASE_URL:http://localhost:8083}
 
 jwt:
   secret: ClaveUltraSecretaEInviolableParaLaMunicipalidad2026!
