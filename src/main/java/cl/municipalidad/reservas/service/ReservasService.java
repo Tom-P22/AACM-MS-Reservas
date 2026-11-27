@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -81,10 +82,11 @@ public class ReservasService {
         return guardada;
     }
 
+    @Transactional
     public ReservasModel confirmarEstadoReserva(Long id, String nuevoEstado) {
         log.info("Cambiando estado de reserva ID: {} a -> {}", id, nuevoEstado);
         
-        ReservasModel reserva = reservasRepository.findById(id)
+        ReservasModel reserva = reservasRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
 
         String estadoNormalizado = nuevoEstado.toUpperCase();
@@ -94,6 +96,20 @@ public class ReservasService {
 
         reserva.setEstadoReserva(estadoNormalizado);
         return reservasRepository.save(reserva);
+    }
+
+    @Transactional
+    public void confirmarPago(Long id, Long idUsuario) {
+        ReservasModel reserva = reservasRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
+        if (idUsuario != null && !idUsuario.equals(reserva.getIdUsuario())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
+        }
+        if (!"PENDIENTE".equals(reserva.getEstadoReserva())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva debe estar pendiente de pago");
+        }
+        reserva.setEstadoReserva("CONFIRMADA");
+        reservasRepository.save(reserva);
     }
 
     public Integer contarReservasPorRango(LocalDate inicio, LocalDate fin) {

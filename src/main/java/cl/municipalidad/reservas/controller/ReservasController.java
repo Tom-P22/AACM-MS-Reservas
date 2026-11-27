@@ -11,9 +11,15 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;import java.util.List;
+import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 
 @RestController
@@ -23,12 +29,16 @@ public class ReservasController {
 
     private final ReservasService reservasService;
 
+    @Value("${PAGOS_RESERVAS_SECRET:}")
+    private String pagosSecret;
+
     public ReservasController(ReservasService reservasService) {
         this.reservasService = reservasService;
     }
 
 
     @GetMapping("/usuario/{idUsuario}")
+    @PreAuthorize("hasRole('ADMIN') or principal.claims['userId'] == #p0")
     @Operation(summary = "Obtener reservas por ID de usuario", description = "Recupera un listado histórico de todas las reservas asociadas a un ciudadano específico.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Listado recuperado exitosamente",
@@ -42,6 +52,7 @@ public class ReservasController {
 }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN') or principal.claims['userId'] == #p0.idUsuario")
     @Operation(summary = "Generar una nueva reserva", description = "Registra una reserva validando internamente la existencia de la cancha mediante comunicación asíncrona/síncrona con ms-canchas.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Reserva creada con éxito",
@@ -56,6 +67,7 @@ public class ReservasController {
 
 
     @PutMapping("/{id}/estado")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Actualizar estado de una reserva", description = "Permite a los administradores modificar el estado operacional de una reserva (CONFIRMADA, CANCELADA, PENDIENTE).")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Estado de reserva actualizado correctamente",
@@ -74,8 +86,29 @@ public class ReservasController {
         return ResponseEntity.ok(reservaActualizada);
     }
 
+    @io.swagger.v3.oas.annotations.Hidden
+    @PutMapping("/internal/{id}/confirmar-pago")
+    public ResponseEntity<Void> confirmarPago(
+            @PathVariable("id") Long id,
+            @RequestHeader(name = "X-Pagos-Reservas-Secret", defaultValue = "") String secret,
+            JwtAuthenticationToken authentication) {
+        if (pagosSecret.isBlank() || !MessageDigest.isEqual(
+                pagosSecret.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Confirmación interna no autorizada");
+        }
+        Number userId = authentication.getToken().getClaim("userId");
+        boolean admin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+        if (!admin && userId == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vuelve a iniciar sesión");
+        }
+        reservasService.confirmarPago(id, admin ? null : userId.longValue());
+        return ResponseEntity.noContent().build();
+    }
+
  
     @GetMapping("/analitica/conteo")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Contar total de reservas por rango de fechas", description = "Endpoint administrativo para obtener métricas cuantitativas globales dentro de un rango determinado.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Métrica calculada con éxito",
@@ -94,6 +127,7 @@ public class ReservasController {
 
     //Buscar cancha mas solicitada
     @GetMapping("/analitica/cancha-estrella")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Obtener nombre de la cancha más solicitada", description = "Analiza las reservas del rango indicado y retorna el nombre de la cancha con mayor demanda.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Nombre de cancha resuelto",

@@ -3,17 +3,24 @@ package cl.municipalidad.reservas.repository;
 import cl.municipalidad.reservas.model.ReservasModel;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import jakarta.persistence.LockModeType;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface ReservasRepository extends JpaRepository<ReservasModel, Long> {
 
     List<ReservasModel> findByIdUsuario(Long idUsuario);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM ReservasModel r WHERE r.idReserva = :id")
+    Optional<ReservasModel> findByIdForUpdate(@Param("id") Long id);
     
     Integer countByFechaReservaBetween(LocalDate fechaInicio, LocalDate fechaFin);
 

@@ -167,7 +167,7 @@ class ReservasServiceTest {
         reservaExistente.setIdReserva(reservaId);
         reservaExistente.setEstadoReserva("PENDIENTE");
 
-        when(reservasRepository.findById(reservaId)).thenReturn(Optional.of(reservaExistente));
+        when(reservasRepository.findByIdForUpdate(reservaId)).thenReturn(Optional.of(reservaExistente));
         when(reservasRepository.save(any(ReservasModel.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // Act
@@ -176,11 +176,39 @@ class ReservasServiceTest {
         // Assert
         assertThat(resultado).isNotNull();
         assertThat(resultado.getEstadoReserva()).isEqualTo("CONFIRMADA");
-        verify(reservasRepository).findById(reservaId);
+        verify(reservasRepository).findByIdForUpdate(reservaId);
         verify(reservasRepository).save(reservaExistente);
     }
 
     // ── TEST 5: VALIDACIÓN DE LA CANCHA ESTRELLA CUANDO NO HAY RESERVAS ──
+    @Test
+    void confirmarPagoRechazaUnaReservaAjena() {
+        ReservasModel reserva = new ReservasModel();
+        reserva.setIdUsuario(20L);
+        reserva.setEstadoReserva("PENDIENTE");
+        when(reservasRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reserva));
+
+        assertThatThrownBy(() -> reservasService.confirmarPago(1L, 10L))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("403");
+        verify(reservasRepository, never()).save(any());
+    }
+
+    @Test
+    void confirmarPagoNoConfirmaDosVecesLaMismaReserva() {
+        ReservasModel reserva = new ReservasModel();
+        reserva.setIdUsuario(20L);
+        reserva.setEstadoReserva("PENDIENTE");
+        when(reservasRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reserva));
+
+        reservasService.confirmarPago(1L, 20L);
+        assertThat(reserva.getEstadoReserva()).isEqualTo("CONFIRMADA");
+        assertThatThrownBy(() -> reservasService.confirmarPago(1L, 20L))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409");
+        verify(reservasRepository).save(reserva);
+    }
+
     @Test
     void obtenerCanchaEstrella_debeRetornarSinDatosCuandoListaEstaVacia() {
         // Arrange
