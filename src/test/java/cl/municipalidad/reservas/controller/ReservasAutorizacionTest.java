@@ -89,6 +89,25 @@ class ReservasAutorizacionTest {
         verify(reservasService).confirmarEstadoReserva(1L, "CANCELADA");
     }
 
+    @Test
+    void encargadoSoloLeeYVecinoNoAccedeAlListadoMunicipal() throws Exception {
+        mockToken("encargado", "ENCARGADO", 42L);
+        mockToken("vecino", "USER", 43L);
+        when(reservasService.obtenerReservasMunicipales(0)).thenReturn(new org.springframework.data.domain.SliceImpl<>(List.of()));
+
+        mvc.perform(get("/api/v1/reservas/administracion").header("Authorization", "Bearer encargado"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/reservas/administracion").header("Authorization", "Bearer vecino"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/reservas/administracion/1/cancelar").header("Authorization", "Bearer encargado"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/reservas/1/cancelar").header("Authorization", "Bearer encargado"))
+                .andExpect(status().isForbidden());
+
+        verify(reservasService).obtenerReservasMunicipales(0);
+        org.mockito.Mockito.verifyNoMoreInteractions(reservasService);
+    }
+
     private void mockToken(String token, String role, Long userId) {
         when(decoder.decode(token)).thenReturn(Jwt.withTokenValue(token)
                 .header("alg", "HS256").claim("roles", List.of(role)).claim("userId", userId).build());

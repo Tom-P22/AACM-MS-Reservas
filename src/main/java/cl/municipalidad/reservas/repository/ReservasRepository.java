@@ -18,6 +18,8 @@ public interface ReservasRepository extends JpaRepository<ReservasModel, Long> {
 
     List<ReservasModel> findByIdUsuario(Long idUsuario);
 
+    org.springframework.data.domain.Slice<ReservasModel> findAllByOrderByIdReservaDesc(Pageable pagina);
+
     List<ReservasModel> findByIdCanchaAndFechaReserva(Integer idCancha, LocalDate fechaReserva);
 
     @Query("SELECT DISTINCT r FROM ReservasModel r JOIN r.implementos i "
@@ -32,6 +34,8 @@ public interface ReservasRepository extends JpaRepository<ReservasModel, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<ReservasModel> findByCarritoOrderByIdReserva(String carrito);
     
+    long countByEstadoReserva(String estadoReserva);
+
     Integer countByFechaReservaBetween(LocalDate fechaInicio, LocalDate fechaFin);
 
    

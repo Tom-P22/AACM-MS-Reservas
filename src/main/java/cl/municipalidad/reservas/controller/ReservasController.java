@@ -59,6 +59,7 @@ public class ReservasController {
     }
 
     @PostMapping("/carrito")
+    @PreAuthorize("hasAnyRole('ADMIN', 'USER')")
     @ResponseStatus(HttpStatus.CREATED)
     public List<ReservasModel> reservarCarrito(@Valid @RequestBody Carrito carrito, JwtAuthenticationToken autenticacion) {
         Number usuario = autenticacion.getToken().getClaim("userId");
@@ -76,13 +77,48 @@ public class ReservasController {
     }
 
     @PutMapping("/{id}/cancelar")
+    @PreAuthorize("hasAnyRole('ADMIN', 'USER')")
     public ResponseEntity<Void> cancelarPropia(@PathVariable Long id, JwtAuthenticationToken autenticacion) {
         reservasService.cancelarPropia(id, autenticacion.getToken().getClaimAsString("userId"));
         return ResponseEntity.noContent().build();
     }
 
+    public record PaginaReservas(List<ReservaOperativa> reservas, boolean haySiguiente) {}
+
+    public record ReservaOperativa(Long idReserva, Long idUsuario, String nombreCanchaForaneo, LocalDate fechaReserva,
+                                    LocalTime horaInicio, LocalTime horaFin, String estadoReserva, Integer montoPagado,
+                                    List<cl.municipalidad.reservas.model.ImplementoReservado> implementos) {
+        static ReservaOperativa of(ReservasModel reserva) {
+            return new ReservaOperativa(reserva.getIdReserva(), reserva.getIdUsuario(), reserva.getNombreCanchaForaneo(),
+                    reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(), reserva.getEstadoReserva(),
+                    reserva.getMontoPagado(), reserva.getImplementos());
+        }
+    }
+
+    @GetMapping("/administracion")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO')")
+    @Operation(summary = "Consultar reservas municipales por página")
+    public PaginaReservas listarAdministracion(@RequestParam(defaultValue = "0") int pagina) {
+        if (pagina < 0 || pagina > 100000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Página inválida.");
+        var resultado = reservasService.obtenerReservasMunicipales(pagina);
+        return new PaginaReservas(resultado.getContent().stream().map(ReservaOperativa::of).toList(), resultado.hasNext());
+    }
+
+    @GetMapping("/administracion/confirmadas")
+    @PreAuthorize("hasRole('ADMIN')")
+    public long reservasConfirmadas() {
+        return reservasService.contarConfirmadas();
+    }
+
+    @PutMapping("/administracion/{id}/cancelar")
+    @PreAuthorize("hasRole('ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelarAdministrativamente(@PathVariable Long id) {
+        reservasService.cancelarAdministrativamente(id);
+    }
+
     @GetMapping("/usuario/{idUsuario}")
-    @PreAuthorize("hasRole('ADMIN') or principal.claims['userId'] == #p0")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal.claims['userId'] == #p0)")
     @Operation(summary = "Obtener reservas por ID de usuario", description = "Recupera un listado histórico de todas las reservas asociadas a un ciudadano específico.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Listado recuperado exitosamente",
@@ -96,7 +132,7 @@ public class ReservasController {
 }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or principal.claims['userId'] == #p0.idUsuario")
+    @PreAuthorize("hasRole('ADMIN') or (hasRole('USER') and principal.claims['userId'] == #p0.idUsuario)")
     @Operation(summary = "Generar una nueva reserva", description = "Registra una reserva validando internamente la existencia de la cancha mediante comunicación asíncrona/síncrona con ms-canchas.")
     @ApiResponses(value = {
         @ApiResponse(responseCode = "201", description = "Reserva creada con éxito",

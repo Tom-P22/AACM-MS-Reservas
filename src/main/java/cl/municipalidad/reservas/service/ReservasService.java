@@ -293,6 +293,16 @@ public class ReservasService {
         if (!reserva.getIdUsuario().toString().equals(idUsuario)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
         }
+        cancelarBloque(reserva);
+    }
+
+    @Transactional
+    public void cancelarAdministrativamente(Long id) {
+        cancelarBloque(reservasRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada")));
+    }
+
+    private void cancelarBloque(ReservasModel reserva) {
         if ("CANCELADA".equals(reserva.getEstadoReserva())) return;
         var ahora = LocalDateTime.now(ZoneOffset.UTC);
         boolean confirmadaFutura = "CONFIRMADA".equals(reserva.getEstadoReserva())
@@ -321,15 +331,29 @@ public class ReservasService {
         return fecha.atTime(inicio).atZone(HORARIO_MUNICIPAL).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
     }
 
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Slice<ReservasModel> obtenerReservasMunicipales(int pagina) {
+        var ahora = LocalDateTime.now(ZoneOffset.UTC);
+        return reservasRepository.findAllByOrderByIdReservaDesc(org.springframework.data.domain.PageRequest.of(pagina, 30))
+                .map(reserva -> estadoVisible(reserva, ahora));
+    }
+
+    public long contarConfirmadas() {
+        return reservasRepository.countByEstadoReserva("CONFIRMADA");
+    }
+
     public List<ReservasModel> obtenerReservasPorUsuario(Long idUsuario) {
-        LocalDateTime ahora = LocalDateTime.now(ZoneOffset.UTC);
+        var ahora = LocalDateTime.now(ZoneOffset.UTC);
         return reservasRepository.findByIdUsuario(idUsuario).stream()
-                .map(reserva -> "PENDIENTE".equals(reserva.getEstadoReserva()) && !pendienteVigente(reserva, ahora)
-                        ? new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
-                                reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(),
-                                "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(), reserva.getCarrito(), reserva.getMontoPagado(),
-                                reserva.getImplementos(), reserva.getFechaCreacion(), reserva.getCreadoPor())
-                        : reserva)
-                .toList();
+                .map(reserva -> estadoVisible(reserva, ahora)).toList();
+    }
+
+    private ReservasModel estadoVisible(ReservasModel reserva, LocalDateTime ahora) {
+        if (!"PENDIENTE".equals(reserva.getEstadoReserva()) || pendienteVigente(reserva, ahora)) return reserva;
+        return new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
+                reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(), "VENCIDA",
+                reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(),
+                reserva.getCarrito(), reserva.getMontoPagado(), reserva.getImplementos(),
+                reserva.getFechaCreacion(), reserva.getCreadoPor());
     }
 }
