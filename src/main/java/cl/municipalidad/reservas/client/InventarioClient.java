@@ -14,7 +14,8 @@ public class InventarioClient {
     private final WebClient webClient;
 
     public InventarioClient(@Value("${INVENTARIO_BASE_URL:http://localhost:8087}") String baseUrl) {
-        webClient = WebClient.builder().baseUrl(baseUrl).build();
+        webClient = WebClient.builder().baseUrl(baseUrl)
+                .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(512 * 1024)).build();
     }
 
     public List<Articulo> consultarCatalogo() {
