@@ -2,6 +2,7 @@ package cl.municipalidad.reservas.service;
 
 import cl.municipalidad.reservas.client.CanchasClient;
 import cl.municipalidad.reservas.client.InventarioClient;
+import cl.municipalidad.reservas.client.RestriccionesClient;
 import cl.municipalidad.reservas.dto.request.DtoImplementoRequest;
 import cl.municipalidad.reservas.model.ImplementoReservado;
 import java.math.RoundingMode;
@@ -44,10 +45,13 @@ public class ReservasService {
 
     private final InventarioClient inventarioClient;
 
-    public ReservasService(ReservasRepository reservasRepository, CanchasClient canchasClient, InventarioClient inventarioClient) {
+    private final RestriccionesClient restriccionesClient;
+
+    public ReservasService(ReservasRepository reservasRepository, CanchasClient canchasClient, InventarioClient inventarioClient, RestriccionesClient restriccionesClient) {
         this.reservasRepository = reservasRepository;
         this.canchasClient = canchasClient;
         this.inventarioClient = inventarioClient;
+        this.restriccionesClient = restriccionesClient;
     }
 
     public List<LocalTime> consultarDisponibilidad(Integer idCancha, LocalDate fecha) {
@@ -90,6 +94,7 @@ public class ReservasService {
         }
 
 
+        restriccionesClient.validar(token, request.getIdUsuario(), request.getFechaReserva());
         DtoCanchaResponse canchaDto = canchasClient.consultarCancha(token, request.getIdCancha());
         
         if (canchaDto == null || Boolean.FALSE.equals(canchaDto.getActivo())) {

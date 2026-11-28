@@ -56,6 +56,25 @@ class ReservasServiceTest {
     @Mock
     private InventarioClient inventarioClient;
 
+    @Mock
+    private cl.municipalidad.reservas.client.RestriccionesClient restriccionesClient;
+
+    @Test
+    void unaRestriccionImpideGuardarLaReserva() {
+        var request = new DtoReservaRequest();
+        request.setIdUsuario(7L);
+        request.setIdCancha(1);
+        request.setFechaReserva(LocalDate.now().plusDays(1));
+        request.setHoraInicio(LocalTime.of(10, 0));
+        request.setHoraFin(LocalTime.of(11, 0));
+        Mockito.doThrow(new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Restricción vigente"))
+                .when(restriccionesClient).validar(null, 7L, request.getFechaReserva());
+
+        assertThatThrownBy(() -> reservasService.crearReserva(request))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Restricción vigente");
+        verify(reservasRepository, never()).save(any());
+    }
+
     @InjectMocks
     private ReservasService reservasService;
 
