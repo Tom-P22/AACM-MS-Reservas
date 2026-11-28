@@ -50,6 +50,11 @@ public class ReservasModel {
     @Column(length = 16)
     private String cupon;
 
+    @Column(length = 36)
+    private String carrito;
+
+    private Integer montoPagado;
+
     // Auditoria
     @Column(name = "fecha_creacion", nullable = false, updatable = false)
     private LocalDateTime fechaCreacion;

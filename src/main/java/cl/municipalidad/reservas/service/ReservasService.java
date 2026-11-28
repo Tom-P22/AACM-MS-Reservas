@@ -114,9 +114,16 @@ public class ReservasService {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public List<ReservasModel> reservarCarrito(List<DtoReservaRequest> solicitudes) {
+        var carrito = java.util.UUID.randomUUID().toString();
         return solicitudes.stream()
-                .sorted(java.util.Comparator.comparing(DtoReservaRequest::getIdCancha))
-                .map(this::crearReserva)
+                .sorted(java.util.Comparator.comparing(DtoReservaRequest::getIdCancha)
+                        .thenComparing(DtoReservaRequest::getFechaReserva)
+                        .thenComparing(DtoReservaRequest::getHoraInicio))
+                .map(solicitud -> {
+                    var reserva = crearReserva(solicitud);
+                    reserva.setCarrito(carrito);
+                    return reserva;
+                })
                 .toList();
     }
 
@@ -138,26 +145,31 @@ public class ReservasService {
 
     @Transactional
     public void confirmarPago(Long id, Long idUsuario) {
-        confirmarPago(id, idUsuario, null);
+        confirmarPago(id, idUsuario, null, null);
     }
 
     @Transactional
-    public void confirmarPago(Long id, Long idUsuario, String referenciaPago) {
+    public void confirmarPago(Long id, Long idUsuario, String referenciaPago, Integer montoPorBloque) {
         ReservasModel reserva = reservasRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
         if (idUsuario != null && !idUsuario.equals(reserva.getIdUsuario())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
         }
-        if (referenciaPago != null && referenciaPago.equals(reserva.getReferenciaPago())
-                && "CONFIRMADA".equals(reserva.getEstadoReserva())) {
-            return;
+        if (reserva.getCarrito() != null && (referenciaPago == null || montoPorBloque == null || montoPorBloque <= 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El carrito se confirma con un pago de Webpay.");
         }
-        if (!pendienteVigente(reserva, LocalDateTime.now(ZoneOffset.UTC))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva debe estar pendiente de pago");
+        var bloques = reserva.getCarrito() == null ? List.of(reserva) : reservasRepository.findByCarritoOrderByIdReserva(reserva.getCarrito());
+        var ahora = LocalDateTime.now(ZoneOffset.UTC);
+        for (var bloque : bloques) {
+            if (referenciaPago != null && referenciaPago.equals(bloque.getReferenciaPago())) continue;
+            if (!pendienteVigente(bloque, ahora)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Todos los bloques deben estar pendientes de pago.");
+            }
+            bloque.setEstadoReserva("CONFIRMADA");
+            bloque.setReferenciaPago(referenciaPago);
+            bloque.setMontoPagado(montoPorBloque);
+            reservasRepository.save(bloque);
         }
-        reserva.setEstadoReserva("CONFIRMADA");
-        reserva.setReferenciaPago(referenciaPago);
-        reservasRepository.save(reserva);
     }
 
     public Integer contarReservasPorRango(LocalDate inicio, LocalDate fin) {
@@ -200,8 +212,11 @@ public class ReservasService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
         }
         if ("CANCELADA".equals(reserva.getEstadoReserva())) return;
-        if (!pendienteVigente(reserva, LocalDateTime.now(ZoneOffset.UTC))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva debe estar pendiente y vigente");
+        var ahora = LocalDateTime.now(ZoneOffset.UTC);
+        boolean confirmadaFutura = "CONFIRMADA".equals(reserva.getEstadoReserva())
+                && inicioUtc(reserva.getFechaReserva(), reserva.getHoraInicio()).isAfter(ahora);
+        if (!confirmadaFutura && !pendienteVigente(reserva, ahora)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El bloque ya no se puede cancelar.");
         }
         reserva.setEstadoReserva("CANCELADA");
     }
@@ -229,7 +244,7 @@ public class ReservasService {
                 .map(reserva -> "PENDIENTE".equals(reserva.getEstadoReserva()) && !pendienteVigente(reserva, ahora)
                         ? new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
                                 reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(),
-                                "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(),
+                                "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(), reserva.getCarrito(), reserva.getMontoPagado(),
                                 reserva.getFechaCreacion(), reserva.getCreadoPor())
                         : reserva)
                 .toList();

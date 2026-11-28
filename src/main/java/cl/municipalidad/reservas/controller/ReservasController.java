@@ -55,8 +55,8 @@ public class ReservasController {
         if (usuario == null || carrito.reservas().stream().anyMatch(r -> !r.getIdUsuario().equals(usuario.longValue()))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo puedes reservar para tu cuenta.");
         }
-        if (carrito.reservas().stream().map(DtoReservaRequest::getIdCancha).distinct().count() != carrito.reservas().size()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El carrito contiene una cancha repetida.");
+        if (carrito.reservas().stream().map(r -> r.getCupon()).distinct().count() != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usa el mismo cupón para los bloques del carrito.");
         }
         try {
             return reservasService.reservarCarrito(carrito.reservas());
@@ -130,6 +130,7 @@ public class ReservasController {
             @PathVariable("id") Long id,
             @RequestHeader(name = "X-Pagos-Reservas-Secret", defaultValue = "") String secret,
             @RequestHeader(name = "X-Referencia-Pago", required = false) String referenciaPago,
+            @RequestHeader(name = "X-Monto-Por-Bloque", required = false) Integer montoPorBloque,
             JwtAuthenticationToken authentication) {
         if (pagosSecret.isBlank() || !MessageDigest.isEqual(
                 pagosSecret.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8))) {
@@ -144,7 +145,7 @@ public class ReservasController {
         if (referenciaPago != null && !referenciaPago.matches("A[0-9a-f]{25}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Referencia de pago inválida");
         }
-        reservasService.confirmarPago(id, admin ? null : userId.longValue(), referenciaPago);
+        reservasService.confirmarPago(id, admin ? null : userId.longValue(), referenciaPago, montoPorBloque);
         return ResponseEntity.noContent().build();
     }
 

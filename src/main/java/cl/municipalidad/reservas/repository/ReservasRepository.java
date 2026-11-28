@@ -23,6 +23,9 @@ public interface ReservasRepository extends JpaRepository<ReservasModel, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM ReservasModel r WHERE r.idReserva = :id")
     Optional<ReservasModel> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<ReservasModel> findByCarritoOrderByIdReserva(String carrito);
     
     Integer countByFechaReservaBetween(LocalDate fechaInicio, LocalDate fechaFin);
 
