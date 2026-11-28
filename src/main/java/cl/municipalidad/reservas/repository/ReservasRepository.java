@@ -20,6 +20,11 @@ public interface ReservasRepository extends JpaRepository<ReservasModel, Long> {
 
     List<ReservasModel> findByIdCanchaAndFechaReserva(Integer idCancha, LocalDate fechaReserva);
 
+    @Query("SELECT DISTINCT r FROM ReservasModel r JOIN r.implementos i "
+            + "WHERE i.idImplemento = :id AND i.fecha = :fecha AND i.hora = :hora")
+    List<ReservasModel> findByImplementoYBloque(@Param("id") Long id, @Param("fecha") LocalDate fecha,
+                                              @Param("hora") java.time.LocalTime hora);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM ReservasModel r WHERE r.idReserva = :id")
     Optional<ReservasModel> findByIdForUpdate(@Param("id") Long id);

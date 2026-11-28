@@ -35,6 +35,10 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.server.ResponseStatusException;
 
 import cl.municipalidad.reservas.client.CanchasClient;
+import cl.municipalidad.reservas.client.InventarioClient;
+import cl.municipalidad.reservas.dto.request.DtoImplementoRequest;
+import cl.municipalidad.reservas.model.ImplementoReservado;
+import java.math.BigDecimal;
 import cl.municipalidad.reservas.dto.request.DtoReservaRequest;
 import cl.municipalidad.reservas.dto.response.DtoCanchaResponse;
 import cl.municipalidad.reservas.model.ReservasModel;
@@ -49,8 +53,50 @@ class ReservasServiceTest {
     @Mock
     private CanchasClient canchasClient;
 
+    @Mock
+    private InventarioClient inventarioClient;
+
     @InjectMocks
     private ReservasService reservasService;
+
+    @Test
+    void validaStockPorBloqueYRegistraElMontoPagadoConImplementos() {
+        var fecha = LocalDate.now().plusDays(1);
+        var hora = LocalTime.of(14, 0);
+        var implemento = new DtoImplementoRequest(7L, 2, fecha, hora);
+        var cancha = new DtoReservaRequest();
+        cancha.setIdCancha(1);
+        cancha.setIdUsuario(5L);
+        cancha.setFechaReserva(fecha);
+        cancha.setHoraInicio(hora);
+        cancha.setHoraFin(hora.plusHours(1));
+        var ocupada = new ReservasModel();
+        ocupada.setEstadoReserva("CONFIRMADA");
+        ocupada.getImplementos().add(new ImplementoReservado(7L, "Balón", 2, 2500, fecha, hora));
+        when(inventarioClient.consultarCatalogo()).thenReturn(List.of(
+                new InventarioClient.Articulo(7L, "Balón", 3, BigDecimal.valueOf(2500))));
+        when(reservasRepository.findByImplementoYBloque(7L, fecha, hora)).thenReturn(List.of(ocupada));
+
+        assertThatThrownBy(() -> reservasService.reservarCarrito(List.of(cancha), List.of(implemento)))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        verify(reservasRepository, never()).save(any());
+
+        ocupada.setEstadoReserva("CANCELADA");
+        var canchaCatalogo = new DtoCanchaResponse();
+        canchaCatalogo.setNombre("Cancha municipal");
+        when(canchasClient.consultarCancha(any(), eq(1))).thenReturn(canchaCatalogo);
+        when(reservasRepository.save(any(ReservasModel.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var reserva = reservasService.reservarCarrito(List.of(cancha), List.of(implemento)).getFirst();
+        assertThat(reserva.getImplementos()).containsExactly(new ImplementoReservado(7L, "Balón", 2, 2500, fecha, hora));
+
+        reserva.setIdReserva(1L);
+        reserva.setFechaCreacion(LocalDateTime.now(ZoneOffset.UTC));
+        when(reservasRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reserva));
+        when(reservasRepository.findByCarritoOrderByIdReserva(reserva.getCarrito())).thenReturn(List.of(reserva));
+        reservasService.confirmarPago(1L, 5L, "A0123456789abcdef012345678", 13500, 10);
+        assertThat(reserva.getEstadoReserva()).isEqualTo("CONFIRMADA");
+        assertThat(reserva.getMontoPagado()).isEqualTo(18000);
+    }
 
     @BeforeEach
     void setUp() {

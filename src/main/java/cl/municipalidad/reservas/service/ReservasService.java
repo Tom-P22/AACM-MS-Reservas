@@ -1,6 +1,12 @@
 package cl.municipalidad.reservas.service;
 
 import cl.municipalidad.reservas.client.CanchasClient;
+import cl.municipalidad.reservas.client.InventarioClient;
+import cl.municipalidad.reservas.dto.request.DtoImplementoRequest;
+import cl.municipalidad.reservas.model.ImplementoReservado;
+import java.math.RoundingMode;
+import java.util.HashSet;
+import java.util.Comparator;
 import cl.municipalidad.reservas.dto.request.DtoReservaRequest;
 import cl.municipalidad.reservas.dto.response.DtoCanchaResponse;
 import cl.municipalidad.reservas.model.ReservasModel;
@@ -36,9 +42,12 @@ public class ReservasService {
     private final ReservasRepository reservasRepository;
     private final CanchasClient canchasClient;
 
-    public ReservasService(ReservasRepository reservasRepository, CanchasClient canchasClient) {
+    private final InventarioClient inventarioClient;
+
+    public ReservasService(ReservasRepository reservasRepository, CanchasClient canchasClient, InventarioClient inventarioClient) {
         this.reservasRepository = reservasRepository;
         this.canchasClient = canchasClient;
+        this.inventarioClient = inventarioClient;
     }
 
     public List<LocalTime> consultarDisponibilidad(Integer idCancha, LocalDate fecha) {
@@ -113,9 +122,10 @@ public class ReservasService {
     }
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    public List<ReservasModel> reservarCarrito(List<DtoReservaRequest> solicitudes) {
+    public List<ReservasModel> reservarCarrito(List<DtoReservaRequest> solicitudes, List<DtoImplementoRequest> implementos) {
         var carrito = java.util.UUID.randomUUID().toString();
-        return solicitudes.stream()
+        var equipamiento = prepararImplementos(implementos);
+        var reservas = solicitudes.stream()
                 .sorted(java.util.Comparator.comparing(DtoReservaRequest::getIdCancha)
                         .thenComparing(DtoReservaRequest::getFechaReserva)
                         .thenComparing(DtoReservaRequest::getHoraInicio))
@@ -125,6 +135,47 @@ public class ReservasService {
                     return reserva;
                 })
                 .toList();
+        for (var implemento : equipamiento) {
+            var bloque = reservas.stream().filter(reserva ->
+                    reserva.getFechaReserva().equals(implemento.fecha())
+                    && reserva.getHoraInicio().equals(implemento.hora())).findFirst().orElse(reservas.get(0));
+            bloque.getImplementos().add(implemento);
+        }
+        return reservas;
+    }
+
+    private record BloqueImplemento(Long id, LocalDate fecha, LocalTime hora) {}
+
+    private List<ImplementoReservado> prepararImplementos(List<DtoImplementoRequest> solicitudes) {
+        if (solicitudes.isEmpty()) return List.of();
+        var catalogo = inventarioClient.consultarCatalogo();
+        var ahora = LocalDateTime.now(ZoneOffset.UTC);
+        var bloques = new HashSet<BloqueImplemento>();
+        return solicitudes.stream().sorted(Comparator.comparing(DtoImplementoRequest::idImplemento)
+                .thenComparing(DtoImplementoRequest::fecha).thenComparing(DtoImplementoRequest::hora))
+                .map(solicitud -> {
+                    var hora = solicitud.hora();
+                    if (hora.getHour() < 8 || hora.getHour() > 21 || !hora.equals(LocalTime.of(hora.getHour(), 0))
+                            || !inicioUtc(solicitud.fecha(), hora).isAfter(ahora)
+                            || !bloques.add(new BloqueImplemento(solicitud.idImplemento(), solicitud.fecha(), hora))) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El bloque del implemento no es válido.");
+                    }
+                    var articulo = catalogo.stream().filter(item -> solicitud.idImplemento().equals(item.id())
+                            && item.precio() != null && item.precio().signum() >= 0 && item.stockDisponible() != null)
+                            .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                                    "El implemento ya no está disponible en el catálogo."));
+                    var ocupados = reservasRepository.findByImplementoYBloque(articulo.id(), solicitud.fecha(), hora)
+                            .stream().filter(reserva -> "CONFIRMADA".equals(reserva.getEstadoReserva()) || pendienteVigente(reserva, ahora))
+                            .flatMap(reserva -> reserva.getImplementos().stream())
+                            .filter(item -> articulo.id().equals(item.idImplemento()) && solicitud.fecha().equals(item.fecha())
+                                    && hora.equals(item.hora()))
+                            .mapToLong(ImplementoReservado::cantidad).sum();
+                    if (solicitud.cantidad() + ocupados > articulo.stockDisponible()) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya no hay suficiente stock para ese bloque.");
+                    }
+                    return new ImplementoReservado(articulo.id(), articulo.nombre(), solicitud.cantidad(),
+                            articulo.precio().setScale(0, RoundingMode.HALF_UP).intValueExact(), solicitud.fecha(), hora);
+                }).toList();
     }
 
     @Transactional
@@ -150,6 +201,11 @@ public class ReservasService {
 
     @Transactional
     public void confirmarPago(Long id, Long idUsuario, String referenciaPago, Integer montoPorBloque) {
+        confirmarPago(id, idUsuario, referenciaPago, montoPorBloque, null);
+    }
+
+    @Transactional
+    public void confirmarPago(Long id, Long idUsuario, String referenciaPago, Integer montoPorBloque, Integer descuento) {
         ReservasModel reserva = reservasRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
         if (idUsuario != null && !idUsuario.equals(reserva.getIdUsuario())) {
@@ -167,7 +223,17 @@ public class ReservasService {
             }
             bloque.setEstadoReserva("CONFIRMADA");
             bloque.setReferenciaPago(referenciaPago);
-            bloque.setMontoPagado(montoPorBloque);
+            if (!bloque.getImplementos().isEmpty() && (montoPorBloque == null || descuento == null)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Falta el detalle del pago del equipamiento.");
+            }
+            if (montoPorBloque != null) {
+                int total = montoPorBloque;
+                for (var implemento : bloque.getImplementos()) {
+                    int unitario = implemento.precioUnitario() - (int) Math.round(implemento.precioUnitario() * (descuento / 100.0));
+                    total = Math.addExact(total, Math.multiplyExact(implemento.cantidad(), unitario));
+                }
+                bloque.setMontoPagado(total);
+            }
             reservasRepository.save(bloque);
         }
     }
@@ -231,7 +297,8 @@ public class ReservasService {
         return "PENDIENTE".equals(reserva.getEstadoReserva())
                 && reserva.getFechaCreacion() != null
                 && reserva.getFechaCreacion().plusMinutes(15).isAfter(ahora)
-                && inicioUtc(reserva.getFechaReserva(), reserva.getHoraInicio()).isAfter(ahora);
+                && inicioUtc(reserva.getFechaReserva(), reserva.getHoraInicio()).isAfter(ahora)
+                && reserva.getImplementos().stream().allMatch(item -> inicioUtc(item.fecha(), item.hora()).isAfter(ahora));
     }
 
     private LocalDateTime inicioUtc(LocalDate fecha, LocalTime inicio) {
@@ -245,7 +312,7 @@ public class ReservasService {
                         ? new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
                                 reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(),
                                 "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(), reserva.getCarrito(), reserva.getMontoPagado(),
-                                reserva.getFechaCreacion(), reserva.getCreadoPor())
+                                reserva.getImplementos(), reserva.getFechaCreacion(), reserva.getCreadoPor())
                         : reserva)
                 .toList();
     }

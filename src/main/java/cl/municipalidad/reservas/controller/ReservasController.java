@@ -1,6 +1,7 @@
 package cl.municipalidad.reservas.controller;
 
 import cl.municipalidad.reservas.dto.request.DtoReservaRequest;
+import cl.municipalidad.reservas.dto.request.DtoImplementoRequest;
 import cl.municipalidad.reservas.model.ReservasModel;
 import cl.municipalidad.reservas.service.ReservasService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,7 +34,9 @@ public class ReservasController {
     private final ReservasService reservasService;
 
     public record Carrito(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 20)
-                          List<@jakarta.validation.constraints.NotNull @Valid DtoReservaRequest> reservas) {}
+                          List<@jakarta.validation.constraints.NotNull @Valid DtoReservaRequest> reservas,
+                          @jakarta.validation.constraints.Size(max = 20)
+                          List<@jakarta.validation.constraints.NotNull @Valid DtoImplementoRequest> implementos) {}
 
     @Value("${PAGOS_RESERVAS_SECRET:}")
     private String pagosSecret;
@@ -59,7 +62,7 @@ public class ReservasController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usa el mismo cupón para los bloques del carrito.");
         }
         try {
-            return reservasService.reservarCarrito(carrito.reservas());
+            return reservasService.reservarCarrito(carrito.reservas(), carrito.implementos() == null ? List.of() : carrito.implementos());
         } catch (PessimisticLockingFailureException conflicto) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Actualiza la disponibilidad y vuelve a intentar.", conflicto);
         }
@@ -131,6 +134,7 @@ public class ReservasController {
             @RequestHeader(name = "X-Pagos-Reservas-Secret", defaultValue = "") String secret,
             @RequestHeader(name = "X-Referencia-Pago", required = false) String referenciaPago,
             @RequestHeader(name = "X-Monto-Por-Bloque", required = false) Integer montoPorBloque,
+            @RequestHeader(name = "X-Descuento-Porcentaje", required = false) Integer descuento,
             JwtAuthenticationToken authentication) {
         if (pagosSecret.isBlank() || !MessageDigest.isEqual(
                 pagosSecret.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8))) {
@@ -145,7 +149,10 @@ public class ReservasController {
         if (referenciaPago != null && !referenciaPago.matches("A[0-9a-f]{25}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Referencia de pago inválida");
         }
-        reservasService.confirmarPago(id, admin ? null : userId.longValue(), referenciaPago, montoPorBloque);
+        if (descuento != null && (descuento < 0 || descuento > 100)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Descuento inválido");
+        }
+        reservasService.confirmarPago(id, admin ? null : userId.longValue(), referenciaPago, montoPorBloque, descuento);
         return ResponseEntity.noContent().build();
     }
 

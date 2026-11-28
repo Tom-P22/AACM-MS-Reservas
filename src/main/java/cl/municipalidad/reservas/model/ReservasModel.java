@@ -55,6 +55,11 @@ public class ReservasModel {
 
     private Integer montoPagado;
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "reserva_implementos", joinColumns = @JoinColumn(name = "reserva_id"),
+            indexes = @Index(name = "idx_implemento_bloque", columnList = "idImplemento, fecha, hora"))
+    private java.util.List<ImplementoReservado> implementos = new java.util.ArrayList<>();
+
     // Auditoria
     @Column(name = "fecha_creacion", nullable = false, updatable = false)
     private LocalDateTime fechaCreacion;
