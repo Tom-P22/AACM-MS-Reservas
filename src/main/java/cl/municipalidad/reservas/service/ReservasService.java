@@ -101,6 +101,7 @@ public class ReservasService {
         nuevaReserva.setHoraFin(request.getHoraFin());
         nuevaReserva.setEstadoReserva("PENDIENTE");
         nuevaReserva.setNombreCanchaForaneo(canchaDto.getNombre());
+        nuevaReserva.setCupon(request.getCupon());
 
        
         nuevaReserva.setCreadoPor(obtenerInfoUsuarioLog());
@@ -109,6 +110,14 @@ public class ReservasService {
         log.info("Reserva creada con éxito. ID Asignado: {} Estado: {}", guardada.getIdReserva(), guardada.getEstadoReserva());
         
         return guardada;
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public List<ReservasModel> reservarCarrito(List<DtoReservaRequest> solicitudes) {
+        return solicitudes.stream()
+                .sorted(java.util.Comparator.comparing(DtoReservaRequest::getIdCancha))
+                .map(this::crearReserva)
+                .toList();
     }
 
     @Transactional
@@ -129,15 +138,25 @@ public class ReservasService {
 
     @Transactional
     public void confirmarPago(Long id, Long idUsuario) {
+        confirmarPago(id, idUsuario, null);
+    }
+
+    @Transactional
+    public void confirmarPago(Long id, Long idUsuario, String referenciaPago) {
         ReservasModel reserva = reservasRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
         if (idUsuario != null && !idUsuario.equals(reserva.getIdUsuario())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
         }
+        if (referenciaPago != null && referenciaPago.equals(reserva.getReferenciaPago())
+                && "CONFIRMADA".equals(reserva.getEstadoReserva())) {
+            return;
+        }
         if (!pendienteVigente(reserva, LocalDateTime.now(ZoneOffset.UTC))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva debe estar pendiente de pago");
         }
         reserva.setEstadoReserva("CONFIRMADA");
+        reserva.setReferenciaPago(referenciaPago);
         reservasRepository.save(reserva);
     }
 
@@ -210,7 +229,8 @@ public class ReservasService {
                 .map(reserva -> "PENDIENTE".equals(reserva.getEstadoReserva()) && !pendienteVigente(reserva, ahora)
                         ? new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
                                 reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(),
-                                "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getFechaCreacion(), reserva.getCreadoPor())
+                                "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(),
+                                reserva.getFechaCreacion(), reserva.getCreadoPor())
                         : reserva)
                 .toList();
     }

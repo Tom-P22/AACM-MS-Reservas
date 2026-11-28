@@ -31,4 +31,7 @@ public class DtoReservaRequest {
     @NotNull(message = "La hora de fin es obligatoria")
     @Schema(description = "Hora de finalización del bloque deportivo (HH:mm:ss)", example = "15:00:00", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalTime horaFin;
+
+    @jakarta.validation.constraints.Pattern(regexp = "SANMIGUEL")
+    private String cupon;
 }

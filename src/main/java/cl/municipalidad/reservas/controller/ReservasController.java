@@ -32,6 +32,9 @@ public class ReservasController {
 
     private final ReservasService reservasService;
 
+    public record Carrito(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 20)
+                          List<@jakarta.validation.constraints.NotNull @Valid DtoReservaRequest> reservas) {}
+
     @Value("${PAGOS_RESERVAS_SECRET:}")
     private String pagosSecret;
 
@@ -43,6 +46,23 @@ public class ReservasController {
     @GetMapping("/disponibilidad")
     public List<LocalTime> consultarDisponibilidad(@RequestParam Integer idCancha, @RequestParam LocalDate fecha) {
         return reservasService.consultarDisponibilidad(idCancha, fecha);
+    }
+
+    @PostMapping("/carrito")
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<ReservasModel> reservarCarrito(@Valid @RequestBody Carrito carrito, JwtAuthenticationToken autenticacion) {
+        Number usuario = autenticacion.getToken().getClaim("userId");
+        if (usuario == null || carrito.reservas().stream().anyMatch(r -> !r.getIdUsuario().equals(usuario.longValue()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo puedes reservar para tu cuenta.");
+        }
+        if (carrito.reservas().stream().map(DtoReservaRequest::getIdCancha).distinct().count() != carrito.reservas().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El carrito contiene una cancha repetida.");
+        }
+        try {
+            return reservasService.reservarCarrito(carrito.reservas());
+        } catch (PessimisticLockingFailureException conflicto) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Actualiza la disponibilidad y vuelve a intentar.", conflicto);
+        }
     }
 
     @PutMapping("/{id}/cancelar")
@@ -109,6 +129,7 @@ public class ReservasController {
     public ResponseEntity<Void> confirmarPago(
             @PathVariable("id") Long id,
             @RequestHeader(name = "X-Pagos-Reservas-Secret", defaultValue = "") String secret,
+            @RequestHeader(name = "X-Referencia-Pago", required = false) String referenciaPago,
             JwtAuthenticationToken authentication) {
         if (pagosSecret.isBlank() || !MessageDigest.isEqual(
                 pagosSecret.getBytes(StandardCharsets.UTF_8), secret.getBytes(StandardCharsets.UTF_8))) {
@@ -120,7 +141,10 @@ public class ReservasController {
         if (!admin && userId == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vuelve a iniciar sesión");
         }
-        reservasService.confirmarPago(id, admin ? null : userId.longValue());
+        if (referenciaPago != null && !referenciaPago.matches("A[0-9a-f]{25}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Referencia de pago inválida");
+        }
+        reservasService.confirmarPago(id, admin ? null : userId.longValue(), referenciaPago);
         return ResponseEntity.noContent().build();
     }
 

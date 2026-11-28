@@ -43,6 +43,13 @@ public class ReservasModel {
     // No le ponemos nullable = false por si el ms-canchas falla de forma temporal
     private String nombreCanchaForaneo; 
 
+    @Column(name = "referencia_pago", length = 26)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String referenciaPago;
+
+    @Column(length = 16)
+    private String cupon;
+
     // Auditoria
     @Column(name = "fecha_creacion", nullable = false, updatable = false)
     private LocalDateTime fechaCreacion;
