@@ -10,6 +10,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.LocalTime;
 import java.util.Collections;
 import java.util.List;
@@ -186,6 +188,9 @@ class ReservasServiceTest {
         ReservasModel reserva = new ReservasModel();
         reserva.setIdUsuario(20L);
         reserva.setEstadoReserva("PENDIENTE");
+        reserva.setFechaCreacion(LocalDateTime.now(ZoneOffset.UTC));
+        reserva.setFechaReserva(LocalDate.now().plusDays(1));
+        reserva.setHoraInicio(LocalTime.of(14, 0));
         when(reservasRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reserva));
 
         assertThatThrownBy(() -> reservasService.confirmarPago(1L, 10L))
@@ -199,6 +204,9 @@ class ReservasServiceTest {
         ReservasModel reserva = new ReservasModel();
         reserva.setIdUsuario(20L);
         reserva.setEstadoReserva("PENDIENTE");
+        reserva.setFechaCreacion(LocalDateTime.now(ZoneOffset.UTC));
+        reserva.setFechaReserva(LocalDate.now().plusDays(1));
+        reserva.setHoraInicio(LocalTime.of(14, 0));
         when(reservasRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reserva));
 
         reservasService.confirmarPago(1L, 20L);
@@ -225,4 +233,26 @@ class ReservasServiceTest {
         assertThat(resultado).isEqualTo("Sin datos");
         verify(reservasRepository).findCanchaEstrella(eq(inicio), eq(fin), eq(PageRequest.of(0, 1)));
     }
+    @Test
+    void disponibilidadExcluyeBloquesOcupadosYLiberaPendientesVencidas() {
+        LocalDate fecha = LocalDate.now().plusDays(1);
+        ReservasModel confirmada = new ReservasModel();
+        confirmada.setHoraInicio(LocalTime.of(9, 30));
+        confirmada.setHoraFin(LocalTime.of(10, 30));
+        confirmada.setEstadoReserva("CONFIRMADA");
+
+        ReservasModel vencida = new ReservasModel();
+        vencida.setEstadoReserva("PENDIENTE");
+        vencida.setHoraInicio(LocalTime.of(11, 0));
+        vencida.setHoraFin(LocalTime.of(12, 0));
+        vencida.setFechaReserva(fecha);
+        vencida.setFechaCreacion(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(16));
+        when(reservasRepository.findByIdCanchaAndFechaReserva(1, fecha))
+                .thenReturn(java.util.List.of(confirmada, vencida));
+
+        assertThat(reservasService.consultarDisponibilidad(1, fecha))
+                .doesNotContain(LocalTime.of(9, 0), LocalTime.of(10, 0))
+                .contains(LocalTime.of(8, 0), LocalTime.of(11, 0));
+    }
+
 }

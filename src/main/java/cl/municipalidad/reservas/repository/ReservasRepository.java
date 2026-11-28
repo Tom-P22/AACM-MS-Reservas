@@ -18,6 +18,8 @@ public interface ReservasRepository extends JpaRepository<ReservasModel, Long> {
 
     List<ReservasModel> findByIdUsuario(Long idUsuario);
 
+    List<ReservasModel> findByIdCanchaAndFechaReserva(Integer idCancha, LocalDate fechaReserva);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM ReservasModel r WHERE r.idReserva = :id")
     Optional<ReservasModel> findByIdForUpdate(@Param("id") Long id);

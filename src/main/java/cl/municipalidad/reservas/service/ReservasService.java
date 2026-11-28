@@ -13,17 +13,25 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.stream.IntStream;
 import java.util.List;
 
 @Slf4j
 @Service
 public class ReservasService {
+
+    private static final ZoneId HORARIO_MUNICIPAL = ZoneId.of("America/Santiago");
 
     private final ReservasRepository reservasRepository;
     private final CanchasClient canchasClient;
@@ -33,6 +41,17 @@ public class ReservasService {
         this.canchasClient = canchasClient;
     }
 
+    public List<LocalTime> consultarDisponibilidad(Integer idCancha, LocalDate fecha) {
+        LocalDateTime ahora = LocalDateTime.now(ZoneOffset.UTC);
+        List<ReservasModel> reservas = reservasRepository.findByIdCanchaAndFechaReserva(idCancha, fecha);
+        return IntStream.rangeClosed(8, 21)
+                .mapToObj(hora -> LocalTime.of(hora, 0))
+                .filter(hora -> inicioUtc(fecha, hora).isAfter(ahora))
+                .filter(hora -> !horarioOcupado(reservas, hora, hora.plusHours(1), ahora))
+                .toList();
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE)
     public ReservasModel crearReserva(DtoReservaRequest request) {
         log.info("Iniciando proceso de creación de reserva para el usuario ID: {} en cancha ID: {}", 
                 request.getIdUsuario(), request.getIdCancha());
@@ -43,6 +62,11 @@ public class ReservasService {
                     request.getHoraFin(), request.getHoraInicio());
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, 
                     "La hora de fin debe ser estrictamente posterior a la hora de inicio.");
+        }
+
+        LocalDateTime ahora = LocalDateTime.now(ZoneOffset.UTC);
+        if (!inicioUtc(request.getFechaReserva(), request.getHoraInicio()).isAfter(ahora)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El bloque debe comenzar en el futuro");
         }
 
         String token = null;
@@ -59,9 +83,14 @@ public class ReservasService {
 
         DtoCanchaResponse canchaDto = canchasClient.consultarCancha(token, request.getIdCancha());
         
-        if (canchaDto == null) {
+        if (canchaDto == null || Boolean.FALSE.equals(canchaDto.getActivo())) {
             log.error("Reserva rechazada: La cancha con ID {} no existe en el sistema central.", request.getIdCancha());
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La cancha especificada no existe.");
+        }
+
+        var reservasDelDia = reservasRepository.findByIdCanchaAndFechaReserva(request.getIdCancha(), request.getFechaReserva());
+        if (horarioOcupado(reservasDelDia, request.getHoraInicio(), request.getHoraFin(), LocalDateTime.now(ZoneOffset.UTC))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El horario ya no está disponible");
         }
 
         ReservasModel nuevaReserva = new ReservasModel();
@@ -105,7 +134,7 @@ public class ReservasService {
         if (idUsuario != null && !idUsuario.equals(reserva.getIdUsuario())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
         }
-        if (!"PENDIENTE".equals(reserva.getEstadoReserva())) {
+        if (!pendienteVigente(reserva, LocalDateTime.now(ZoneOffset.UTC))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva debe estar pendiente de pago");
         }
         reserva.setEstadoReserva("CONFIRMADA");
@@ -144,7 +173,45 @@ public class ReservasService {
         return "Usuario del Sistema"; 
     }
 
+    @Transactional
+    public void cancelarPropia(Long id, String idUsuario) {
+        ReservasModel reserva = reservasRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
+        if (!reserva.getIdUsuario().toString().equals(idUsuario)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
+        }
+        if ("CANCELADA".equals(reserva.getEstadoReserva())) return;
+        if (!pendienteVigente(reserva, LocalDateTime.now(ZoneOffset.UTC))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva debe estar pendiente y vigente");
+        }
+        reserva.setEstadoReserva("CANCELADA");
+    }
+
+    private boolean horarioOcupado(List<ReservasModel> reservas, LocalTime inicio, LocalTime fin, LocalDateTime ahora) {
+        return reservas.stream().anyMatch(reserva ->
+                reserva.getHoraInicio().isBefore(fin) && reserva.getHoraFin().isAfter(inicio)
+                && ("CONFIRMADA".equals(reserva.getEstadoReserva()) || pendienteVigente(reserva, ahora)));
+    }
+
+    private boolean pendienteVigente(ReservasModel reserva, LocalDateTime ahora) {
+        return "PENDIENTE".equals(reserva.getEstadoReserva())
+                && reserva.getFechaCreacion() != null
+                && reserva.getFechaCreacion().plusMinutes(15).isAfter(ahora)
+                && inicioUtc(reserva.getFechaReserva(), reserva.getHoraInicio()).isAfter(ahora);
+    }
+
+    private LocalDateTime inicioUtc(LocalDate fecha, LocalTime inicio) {
+        return fecha.atTime(inicio).atZone(HORARIO_MUNICIPAL).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+
     public List<ReservasModel> obtenerReservasPorUsuario(Long idUsuario) {
-        return reservasRepository.findByIdUsuario(idUsuario);
+        LocalDateTime ahora = LocalDateTime.now(ZoneOffset.UTC);
+        return reservasRepository.findByIdUsuario(idUsuario).stream()
+                .map(reserva -> "PENDIENTE".equals(reserva.getEstadoReserva()) && !pendienteVigente(reserva, ahora)
+                        ? new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
+                                reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(),
+                                "VENCIDA", reserva.getNombreCanchaForaneo(), reserva.getFechaCreacion(), reserva.getCreadoPor())
+                        : reserva)
+                .toList();
     }
 }

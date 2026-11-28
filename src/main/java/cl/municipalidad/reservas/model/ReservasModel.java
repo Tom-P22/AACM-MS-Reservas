@@ -8,9 +8,10 @@ import lombok.Setter;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 
 @Entity
-@Table(name = "reservas")
+@Table(name = "reservas", indexes = @Index(name = "idx_reservas_cancha_fecha", columnList = "idCancha, fechaReserva"))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -52,7 +53,7 @@ public class ReservasModel {
     // Ciclo de vida de reserva
     @PrePersist
     protected void onCreate() {
-        this.fechaCreacion = LocalDateTime.now(); 
+        this.fechaCreacion = LocalDateTime.now(ZoneOffset.UTC);
         if (this.estadoReserva == null) {
             this.estadoReserva = "PENDIENTE"; 
     }

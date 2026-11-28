@@ -1,7 +1,6 @@
 package cl.municipalidad.reservas.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -21,7 +20,6 @@ public class DtoReservaRequest {
     private Long idUsuario;
     
     @NotNull(message = "La fecha de reserva es obligatoria")
-    @FutureOrPresent(message = "La fecha de la reserva no puede estar en el pasado")
     @JsonFormat(pattern = "dd-MM-yyyy")
     @Schema(description = "Fecha planificada de la reserva en formato dd-MM-yyyy. Debe ser hoy o a futuro.", example = "15-08-2026", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDate fechaReserva;

@@ -14,13 +14,16 @@ import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
-import org.springframework.web.bind.annotation.*;import java.util.List;
+import org.springframework.web.bind.annotation.*;
+import java.util.List;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 @RestController
 @RequestMapping("/api/v1/reservas")
@@ -36,6 +39,17 @@ public class ReservasController {
         this.reservasService = reservasService;
     }
 
+
+    @GetMapping("/disponibilidad")
+    public List<LocalTime> consultarDisponibilidad(@RequestParam Integer idCancha, @RequestParam LocalDate fecha) {
+        return reservasService.consultarDisponibilidad(idCancha, fecha);
+    }
+
+    @PutMapping("/{id}/cancelar")
+    public ResponseEntity<Void> cancelarPropia(@PathVariable Long id, JwtAuthenticationToken autenticacion) {
+        reservasService.cancelarPropia(id, autenticacion.getToken().getClaimAsString("userId"));
+        return ResponseEntity.noContent().build();
+    }
 
     @GetMapping("/usuario/{idUsuario}")
     @PreAuthorize("hasRole('ADMIN') or principal.claims['userId'] == #p0")
@@ -61,8 +75,12 @@ public class ReservasController {
         @ApiResponse(responseCode = "401", description = "No autorizado", content = @Content)
     })
     public ResponseEntity<ReservasModel> generarNuevaReserva(@Valid @RequestBody DtoReservaRequest request) {
-        ReservasModel reservaGuardada = reservasService.crearReserva(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(reservaGuardada);
+        try {
+            ReservasModel reservaGuardada = reservasService.crearReserva(request);
+            return ResponseEntity.status(HttpStatus.CREATED).body(reservaGuardada);
+        } catch (PessimisticLockingFailureException conflicto) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El horario está siendo reservado. Actualiza la disponibilidad.", conflicto);
+        }
     }
 
 
