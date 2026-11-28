@@ -46,6 +46,13 @@ public class ReservasController {
     }
 
 
+    @GetMapping("/{id}/cancha-para-resena")
+    public Integer canchaParaResena(@PathVariable Long id, org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken auth) {
+        Object usuario = auth.getToken().getClaims().get("userId");
+        if (!(usuario instanceof Number numero)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return reservasService.canchaParaResena(id, numero.longValue());
+    }
+
     @GetMapping("/disponibilidad")
     public List<LocalTime> consultarDisponibilidad(@RequestParam Integer idCancha, @RequestParam LocalDate fecha) {
         return reservasService.consultarDisponibilidad(idCancha, fecha);

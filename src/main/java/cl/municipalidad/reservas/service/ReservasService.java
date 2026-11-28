@@ -54,6 +54,17 @@ public class ReservasService {
         this.restriccionesClient = restriccionesClient;
     }
 
+    @Transactional(readOnly = true)
+    public Integer canchaParaResena(Long reservaId, Long usuarioId) {
+        var reserva = reservasRepository.findById(reservaId).filter(item -> item.getIdUsuario().equals(usuarioId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "La reserva no está disponible."));
+        if (!"CONFIRMADA".equals(reserva.getEstadoReserva()) || inicioUtc(reserva.getFechaReserva(), reserva.getHoraFin())
+                .isAfter(LocalDateTime.now(ZoneOffset.UTC))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Puedes evaluar una reserva confirmada una vez terminado el bloque.");
+        }
+        return reserva.getIdCancha();
+    }
+
     public List<LocalTime> consultarDisponibilidad(Integer idCancha, LocalDate fecha) {
         LocalDateTime ahora = LocalDateTime.now(ZoneOffset.UTC);
         List<ReservasModel> reservas = reservasRepository.findByIdCanchaAndFechaReserva(idCancha, fecha);

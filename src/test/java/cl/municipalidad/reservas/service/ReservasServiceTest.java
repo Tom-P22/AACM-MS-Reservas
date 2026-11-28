@@ -75,6 +75,25 @@ class ReservasServiceTest {
         verify(reservasRepository, never()).save(any());
     }
 
+    @Test
+    void resenaExigeReservaPropiaConfirmadaYTerminada() {
+        var reserva = new ReservasModel();
+        reserva.setIdUsuario(7L);
+        reserva.setIdCancha(12);
+        reserva.setFechaReserva(LocalDate.now().plusDays(1));
+        reserva.setHoraFin(LocalTime.of(11, 0));
+        reserva.setEstadoReserva("CONFIRMADA");
+        when(reservasRepository.findById(3L)).thenReturn(Optional.of(reserva));
+        assertThatThrownBy(() -> reservasService.canchaParaResena(3L, 4L)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> reservasService.canchaParaResena(3L, 7L)).isInstanceOf(ResponseStatusException.class);
+
+        reserva.setFechaReserva(LocalDate.now().minusDays(1));
+        reserva.setEstadoReserva("CANCELADA");
+        assertThatThrownBy(() -> reservasService.canchaParaResena(3L, 7L)).isInstanceOf(ResponseStatusException.class);
+        reserva.setEstadoReserva("CONFIRMADA");
+        assertThat(reservasService.canchaParaResena(3L, 7L)).isEqualTo(12);
+    }
+
     @InjectMocks
     private ReservasService reservasService;
 
