@@ -55,6 +55,8 @@ public class ReservasModel {
 
     private Integer montoPagado;
 
+    private Integer precioBloque;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "reserva_implementos", joinColumns = @JoinColumn(name = "reserva_id"),
             indexes = @Index(name = "idx_implemento_bloque", columnList = "idImplemento, fecha, hora"))

@@ -113,6 +113,10 @@ public class ReservasService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La cancha especificada no existe.");
         }
 
+        if (request.getPrecioEsperado() != null && !request.getPrecioEsperado().equals(canchaDto.getPrecio())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cambió el precio de la cancha. Actualiza el catálogo.");
+        }
+
         var reservasDelDia = reservasRepository.findByIdCanchaAndFechaReserva(request.getIdCancha(), request.getFechaReserva());
         if (horarioOcupado(reservasDelDia, request.getHoraInicio(), request.getHoraFin(), LocalDateTime.now(ZoneOffset.UTC))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El horario ya no está disponible");
@@ -127,6 +131,7 @@ public class ReservasService {
         nuevaReserva.setEstadoReserva("PENDIENTE");
         nuevaReserva.setNombreCanchaForaneo(canchaDto.getNombre());
         nuevaReserva.setCupon(request.getCupon());
+        nuevaReserva.setPrecioBloque(canchaDto.getPrecio());
 
        
         nuevaReserva.setCreadoPor(obtenerInfoUsuarioLog());
@@ -227,7 +232,9 @@ public class ReservasService {
         if (idUsuario != null && !idUsuario.equals(reserva.getIdUsuario())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La reserva pertenece a otro usuario");
         }
-        if (reserva.getCarrito() != null && (referenciaPago == null || montoPorBloque == null || montoPorBloque <= 0)) {
+        boolean usaTarifasDeReserva = montoPorBloque == null && descuento != null;
+        if (reserva.getCarrito() != null && (referenciaPago == null ||
+                (!usaTarifasDeReserva && (montoPorBloque == null || montoPorBloque <= 0)))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El carrito se confirma con un pago de Webpay.");
         }
         var bloques = reserva.getCarrito() == null ? List.of(reserva) : reservasRepository.findByCarritoOrderByIdReserva(reserva.getCarrito());
@@ -239,11 +246,19 @@ public class ReservasService {
             }
             bloque.setEstadoReserva("CONFIRMADA");
             bloque.setReferenciaPago(referenciaPago);
-            if (!bloque.getImplementos().isEmpty() && (montoPorBloque == null || descuento == null)) {
+            Integer cobroBloque = montoPorBloque;
+            if (usaTarifasDeReserva) {
+                Integer precio = bloque.getPrecioBloque();
+                if (precio == null || precio <= 0) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "El bloque no tiene una tarifa registrada.");
+                }
+                cobroBloque = precio - (int) Math.round(precio * (descuento / 100.0));
+            }
+            if (!bloque.getImplementos().isEmpty() && (cobroBloque == null || descuento == null)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Falta el detalle del pago del equipamiento.");
             }
-            if (montoPorBloque != null) {
-                int total = montoPorBloque;
+            if (cobroBloque != null) {
+                int total = cobroBloque;
                 for (var implemento : bloque.getImplementos()) {
                     int unitario = implemento.precioUnitario() - (int) Math.round(implemento.precioUnitario() * (descuento / 100.0));
                     total = Math.addExact(total, Math.multiplyExact(implemento.cantidad(), unitario));
@@ -353,7 +368,7 @@ public class ReservasService {
         return new ReservasModel(reserva.getIdReserva(), reserva.getIdCancha(), reserva.getIdUsuario(),
                 reserva.getFechaReserva(), reserva.getHoraInicio(), reserva.getHoraFin(), "VENCIDA",
                 reserva.getNombreCanchaForaneo(), reserva.getReferenciaPago(), reserva.getCupon(),
-                reserva.getCarrito(), reserva.getMontoPagado(), reserva.getImplementos(),
+                reserva.getCarrito(), reserva.getMontoPagado(), reserva.getPrecioBloque(), reserva.getImplementos(),
                 reserva.getFechaCreacion(), reserva.getCreadoPor());
     }
 }

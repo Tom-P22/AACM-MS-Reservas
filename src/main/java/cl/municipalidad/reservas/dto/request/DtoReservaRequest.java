@@ -34,4 +34,7 @@ public class DtoReservaRequest {
 
     @jakarta.validation.constraints.Pattern(regexp = "SANMIGUEL")
     private String cupon;
+
+    @jakarta.validation.constraints.Positive
+    private Integer precioEsperado;
 }

@@ -122,6 +122,7 @@ class ReservasServiceTest {
         ocupada.setEstadoReserva("CANCELADA");
         var canchaCatalogo = new DtoCanchaResponse();
         canchaCatalogo.setNombre("Cancha municipal");
+        canchaCatalogo.setPrecio(15000);
         when(canchasClient.consultarCancha(any(), eq(1))).thenReturn(canchaCatalogo);
         when(reservasRepository.save(any(ReservasModel.class))).thenAnswer(invocation -> invocation.getArgument(0));
         var reserva = reservasService.reservarCarrito(List.of(cancha), List.of(implemento)).getFirst();
@@ -131,7 +132,8 @@ class ReservasServiceTest {
         reserva.setFechaCreacion(LocalDateTime.now(ZoneOffset.UTC));
         when(reservasRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reserva));
         when(reservasRepository.findByCarritoOrderByIdReserva(reserva.getCarrito())).thenReturn(List.of(reserva));
-        reservasService.confirmarPago(1L, 5L, "A0123456789abcdef012345678", 13500, 10);
+        assertThat(reserva.getPrecioBloque()).isEqualTo(15000);
+        reservasService.confirmarPago(1L, 5L, "A0123456789abcdef012345678", null, 10);
         assertThat(reserva.getEstadoReserva()).isEqualTo("CONFIRMADA");
         assertThat(reserva.getMontoPagado()).isEqualTo(18000);
     }

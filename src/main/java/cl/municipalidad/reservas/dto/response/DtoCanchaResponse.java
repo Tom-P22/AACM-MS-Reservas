@@ -13,6 +13,7 @@ public class DtoCanchaResponse {
     @Schema(description = "Nombre asignado al recinto deportivo", example = "Estadio Municipal N°1")
     private String nombre;
     private Boolean activo;
+    private Integer precio;
 
     @Schema(description = "Tipo de superficie o pasto de la cancha", example = "Sintético / Natural")
     private String tipoPasto;
